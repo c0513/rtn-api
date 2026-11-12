@@ -12660,16 +12660,46 @@ app.post(
                 ? payload
                 : [payload];
 
-        // YCLIENTS webhooks are acknowledged immediately.
-        // Telegram processing continues asynchronously so YCLIENTS
-        // is not blocked by a slow Telegram API response.
-        res.status(200).json({
-            ok: true,
-            accepted:
-                events.length
-        });
+        // The YCLIENTS URL is fixed. Persist accepted record events
+        // in the private VPS2 ledger before acknowledging reception.
+        // YCLIENTS does not retry failed deliveries.
+        const recordEvents = events.filter(event =>
+            event &&
+            typeof event === 'object' &&
+            !Array.isArray(event) &&
+            Number(event.company_id) === PLENOSHNAYA_YCLIENTS_COMPANY_ID &&
+            String(event.resource || '').toLowerCase() === 'record' &&
+            ['create', 'update', 'delete'].includes(String(event.status || '').toLowerCase())
+        );
 
-        for (const event of events) {
+        if (!recordEvents.length) {
+            return res.status(200).json({ ok: true, accepted: 0 });
+        }
+
+        const forwardUrl = String(process.env.PLENOSHNAYA_YCLIENTS_FORWARD_URL || '');
+        const forwardKey = String(process.env.PLENOSHNAYA_YCLIENTS_FORWARD_KEY || '');
+        if (!forwardUrl.startsWith('https://') || !forwardKey) {
+            console.error('YCLIENTS bridge storage not configured');
+            return res.status(503).json({ ok: false, error: 'Storage unavailable' });
+        }
+        try {
+            const stored = await axios.post(
+                forwardUrl,
+                recordEvents,
+                { params: { key: forwardKey }, timeout: 8000, maxContentLength: 262144 }
+            );
+            if (stored.status !== 200 || stored.data?.ok !== true) {
+                throw new Error('Storage did not acknowledge webhook');
+            }
+        } catch (error) {
+            console.error('YCLIENTS storage failed:', error.response?.status || error.code || error.message);
+            return res.status(503).json({ ok: false, error: 'Storage unavailable' });
+        }
+
+        res.status(200).json({ ok: true, accepted: recordEvents.length });
+
+        // Existing new-record Telegram notifications remain unchanged.
+        for (const event of recordEvents) {
             Promise.resolve()
                 .then(
                     () =>
