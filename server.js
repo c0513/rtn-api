@@ -12660,6 +12660,16 @@ app.post(
                 ? payload
                 : [payload];
 
+        // Only non-sensitive metadata, never any customer details or full body.
+        console.log('YCLIENTS_WEBHOOK_RECEIVED', JSON.stringify({
+            contentType: String(req.get('content-type') || '').split(';')[0].slice(0,80),
+            bodyType: Array.isArray(req.body) ? 'array' : typeof req.body,
+            count: events.length,
+            companyMatch: events.some(e => e && Number(e.company_id) === PLENOSHNAYA_YCLIENTS_COMPANY_ID),
+            recordEvent: events.some(e => e && String(e.resource || '').toLowerCase() === 'record'),
+            actionRecognized: events.some(e => e && ['create','update','delete'].includes(String(e.status || '').toLowerCase()))
+        }));
+
         // The YCLIENTS URL is fixed. Persist accepted record events
         // in the private VPS2 ledger before acknowledging reception.
         // YCLIENTS does not retry failed deliveries.
@@ -12673,6 +12683,7 @@ app.post(
         );
 
         if (!recordEvents.length) {
+            console.warn('YCLIENTS_WEBHOOK_FILTERED', 'no_recognized_record_events');
             return res.status(200).json({ ok: true, accepted: 0 });
         }
 
@@ -12696,6 +12707,7 @@ app.post(
             return res.status(503).json({ ok: false, error: 'Storage unavailable' });
         }
 
+        console.log('YCLIENTS_WEBHOOK_STORED', recordEvents.length);
         res.status(200).json({ ok: true, accepted: recordEvents.length });
 
         // Existing new-record Telegram notifications remain unchanged.
