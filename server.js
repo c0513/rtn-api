@@ -10304,7 +10304,7 @@ function buildPlenoshnayaVisitEventLabel(
     };
 
     return cleanPlenoshnayaLeadValue(
-        labels[eventType] || eventType,
+        labels[eventType] || (typeof plenoFunnel !== 'undefined' && plenoFunnel.labels[eventType]) || eventType,
         320
     );
 }
@@ -10608,87 +10608,15 @@ function getPlenoshnayaVisitTraffic(card = {}) {
     };
 }
 
+const plenoFunnel = require('./plenoshnaya-visit-funnel.cjs');
 function buildPlenoshnayaVisitCardText(card) {
-    const shortId =
-        shortPlenoshnayaVisitId(
-            card.sessionId ||
-            card.visitorId ||
-            card.key
-        );
-
-    const status =
-        getPlenoshnayaVisitStatus(
-            card
-        );
-
-    const source =
-        getPlenoshnayaManagerSource(
-            card
-        );
-
-    const traffic =
-        getPlenoshnayaVisitTraffic(card);
-
-    const page =
-        card.pageTitle ||
-        card.service ||
-        'Сайт Плёношной';
-
-    const duration =
-        formatPlenoshnayaVisitDuration(
-            card.startedAt,
-            card.lastSeenAt
-        );
-
-    const compactCalculator =
-        cleanPlenoshnayaLeadValue(
-            card.calculatorSelection,
-            280
-        );
-
-    const lines = [
-        `${status} · #${shortId}`,
-        page,
-        '',
-        `📣 ${source}`,
-        `🚦 Трафик: ${traffic.type}`,
-        `🔎 Ключ: ${traffic.keyword}`,
-        `⏱ ${duration}${card.pageCount ? ` · ${card.pageCount} стр.` : ''}`,
-        card.visitCount && Number(card.visitCount) > 1
-            ? `🔁 Посещение №${card.visitCount}`
-            : null,
-        card.hasYclientsBooking && card.yclientsDate
-            ? `📅 ${card.yclientsDate}`
-            : null,
-        card.hasYclientsBooking && card.yclientsService
-            ? `🚘 ${card.yclientsService}`
-            : (
-                card.hasLead && card.service
-                    ? `🚘 ${card.service}`
-                    : null
-            ),
-        card.hasYclientsBooking && card.yclientsCost
-            ? `💰 ${card.yclientsCost}`
-            : null,
-        card.name
-            ? `👤 ${card.name}`
-            : null,
-        card.phone
-            ? `📞 ${card.phone}`
-            : null,
-        compactCalculator
-            ? `🧮 ${compactCalculator}`
-            : null
-    ];
-
-    return lines
-        .filter(
-            value =>
-                value !== null &&
-                value !== undefined
-        )
-        .join('\n')
-        .slice(0, 1200);
+    return plenoFunnel.format(card, {
+        status:getPlenoshnayaVisitStatus(card),
+        shortId:shortPlenoshnayaVisitId(card.sessionId || card.visitorId || card.key),
+        source:getPlenoshnayaManagerSource(card),
+        traffic:getPlenoshnayaVisitTraffic(card),
+        duration:formatPlenoshnayaVisitDuration(card.startedAt,card.lastSeenAt)
+    });
 }
 
 function buildPlenoshnayaVisitDetailsHtml(card) {
@@ -10712,68 +10640,25 @@ function buildPlenoshnayaVisitDetailsHtml(card) {
             .join(', ');
 
     const rows = [
-        ['Статус', status],
+        ['Статус', card.formAccepted && !card.hasYclientsBooking ? 'Заявка принята сервером' : status],
         ['Визит', shortPlenoshnayaVisitId(card.sessionId || card.visitorId || card.key)],
-        ['Начало', formatPlenoshnayaMoscowTime(card.startedAt)],
-        ['Последняя активность', formatPlenoshnayaMoscowTime(card.lastSeenAt)],
-        ['Время на сайте', formatPlenoshnayaVisitDuration(card.startedAt, card.lastSeenAt)],
-        ['Визит пользователя', card.visitCount],
+        ['Начало (МСК)', formatPlenoshnayaMoscowTime(card.startedAt)],
+        ['Последняя активность (МСК)', formatPlenoshnayaMoscowTime(card.lastSeenAt)],
+        ['Время по замерам', card.observedSeconds > 0 ? card.observedSeconds+' сек' : formatPlenoshnayaVisitDuration(card.startedAt, card.lastSeenAt)],
         ['Страниц в сессии', card.pageCount],
-        ['Текущая страница', card.pageTitle || card.page],
-        ['URL', card.page],
+        ['Первая страница', plenoFunnel.pageName(card.firstPage)],
+        ['Последняя страница', plenoFunnel.pageName(card.page)],
         ['Источник', source],
-        ['UTM source', card.utmSource],
-        ['UTM medium', card.utmMedium],
         ['UTM campaign', card.utmCampaign],
         ['UTM content', card.utmContent],
-        ['UTM term', card.utmTerm],
-        ['Поисковая фраза', card.searchPhrase],
-        ['Рекламная фраза', card.adPhrase],
-        ['yclid', card.yclid],
-        ['Referrer', card.referrer],
-        ['Первая страница', card.firstPage],
-        ['Первый referrer', card.firstReferrer],
-        ['Маршрут', card.pageHistory],
-        ['Калькулятор', card.calculatorSelection],
-        ['Имя', card.name],
-        ['Телефон', card.phone],
-        ['Услуга', card.service],
-        ['YCLIENTS запись', card.yclientsRecordId],
+        ['Ключевая фраза', card.utmTerm || card.adPhrase],
+        ['Поисковый запрос (если передан)', card.searchPhrase],
+        ['Маршрут', String(card.pageHistory||'').split(' → ').map(plenoFunnel.pageName).filter(Boolean).join(' → ')],
+        ['Последний расчёт', card.funnelQuote],
+        ['Ошибка отправки', card.formErrorLabel],
         ['YCLIENTS дата', card.yclientsDate],
         ['YCLIENTS услуга', card.yclientsService],
-        ['YCLIENTS стоимость', card.yclientsCost],
-        ['YCLIENTS мастер', card.yclientsStaff],
-        ['Метрика ClientID', card.metrikaClientId],
-        ['Visitor ID', card.visitorId],
-        ['Session ID', card.sessionId],
-        ['IP', card.visitorIp],
-        ['Гео по сети', location],
-        ['Устройство', card.device],
-        ['Модель', card.deviceModel],
-        ['ОС / платформа', card.platformVersion],
-        ['Браузер', card.browser],
-        ['Версии браузера', card.browserVersions],
-        ['Язык', card.language],
-        ['Часовой пояс', card.timezone],
-        ['Экран', card.screen],
-        ['Viewport', card.viewport],
-        ['Pixel ratio', card.devicePixelRatio],
-        ['Touch points', card.touchPoints],
-        ['Color depth', card.colorDepth],
-        ['Ориентация', card.orientation],
-        ['Тема', card.darkMode],
-        ['Reduced motion', card.reducedMotion],
-        ['Cookies enabled', card.cookiesEnabled],
-        ['DNT', card.dnt],
-        ['GPC', card.gpc],
-        ['CPU / ядра', card.cpu],
-        ['Память', card.memory],
-        ['Соединение', card.connection],
-        ['User-Agent', card.userAgent],
-        ['Accept-Language', card.acceptLanguage],
-        ['Client platform', card.clientPlatform],
-        ['Client hints', card.clientHints],
-        ['Country header', card.countryHeader]
+        ['YCLIENTS стоимость', card.yclientsCost]
     ]
         .filter(
             ([, value]) =>
@@ -11379,8 +11264,10 @@ async function upsertPlenoshnayaVisitCard(
             80
         );
 
+    plenoFunnel.update(card,eventType,payload,now);
     if (eventType === 'visit_end') {
-        card.ended = true;
+        // pagehide also fires on internal navigation. Finalize only after inactivity.
+        card.ended = false;
 
         if (card.inactivityTimer) {
             clearTimeout(
@@ -11408,8 +11295,7 @@ async function upsertPlenoshnayaVisitCard(
     }
 
     if (
-        eventType &&
-        eventType !== 'visit_end'
+        eventType
     ) {
         schedulePlenoshnayaVisitAutoEnd(
             key,
@@ -13716,6 +13602,8 @@ app.post(
             'telegram_click',
             'yclients_open',
             'calculator_action',
+            'calculator_view', 'quote_ready', 'reviews_view', 'works_view', 'scroll_75',
+            'form_started', 'form_submit_attempt', 'form_validation_error', 'form_error', 'form_sent', 'price_unavailable',
             'consent_accept',
             'consent_necessary',
             'contact_share'
@@ -14119,6 +14007,7 @@ app.post(
                     sessionId,
                     visitCount,
                     pageCount,
+                    sessionSeconds,
                     pageHistory,
                     calculatorSelection,
                     metrikaClientId,
@@ -14191,12 +14080,21 @@ app.post(
             });
         }
 
-        const separateTelegramAlerts =
-            new Set([
-                'phone_click',
-                'whatsapp_click',
-                'telegram_click'
-            ]);
+        const separateTelegramAlerts = new Set();
+        if (eventType === 'form_error') {
+            const key=getPlenoshnayaVisitCardKey({sessionId,visitorId});
+            const c=plenoshnayaVisitCards.get(key);
+            if(c && !c.formAlertSent) {
+                c.formAlertSent=true;
+                try {
+                    await callPlenoshnayaTelegram('sendMessage',{
+                        chat_id:PLENOSHNAYA_TG_CHAT_ID,
+                        text:'🔴 ПЛЁНОШНАЯ — результат отправки не подтверждён\nВизит #'+shortPlenoshnayaVisitId(sessionId||visitorId)+'\nСтраница: '+plenoFunnel.pageName(page)+'\n'+(calculatorSelection?'Расчёт: '+calculatorSelection.slice(0,300)+'\n':'')+'Проверить API и очередь заявок. Это не доказательство потери клиента.',
+                        disable_web_page_preview:true
+                    });
+                } catch(e) {c.formAlertSent=false;console.warn('Plenoshnaya form alert failed');}
+            }
+        }
 
         if (
             !separateTelegramAlerts.has(
